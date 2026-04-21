@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<title>2D Jutsu Game Levels 1-20</title>
+<style>
+  body { text-align:center; font-family:sans-serif; background:#111; color:white; }
+  canvas { background:#222; display:block; margin: 0 auto; }
+  #restartBtn { display:none; margin-top:20px; padding:10px 20px; font-size:16px; }
+</style>
+</head>
+<body>
+<h1>2D Jutsu Game Levels 1-20</h1>
+<canvas id="gameCanvas" width="800" height="400"></canvas>
+<button id="restartBtn" onclick="restartGame()">Restart</button>
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+let player, enemies, projectiles, level;
+let lastFireball=0, lastLightning=0;
+let keys = {}, blocking=false;
+const attackCooldown = 750; // 0,75 sec
+const enemyCooldown = 750;  // 0,75 sec
+
+function initGame(){
+  level=1;
+  player={x:100,y:300,width:40,height:60,color:'blue',hp:100,speed:5};
+  projectiles=[];
+  spawnEnemies();
+  document.getElementById('restartBtn').style.display='none';
+  requestAnimationFrame(update);
+}
+
+function restartGame(){
+  initGame();
+}
+
+function spawnEnemies(){
+  enemies=[];
+  let count=1;
+  if(level>=10 && level<15) count=2;
+  if(level>=15 && level<20) count=3;
+  if(level===20) count=1;
+  for(let i=0;i<count;i++){
+    let isBoss = (level===20);
+    enemies.push({
+      x:500+i*60, y:300, width:isBoss?80:40, height:60,
+      color:isBoss?'purple':'red', hp:isBoss?300:100, speed:1+level*0.1,
+      direction:-1, lastFireball:0, lastLightning:0
+    });
+  }
+}
+
+// Key handling
+document.addEventListener('keydown', e=>keys[e.key]=true);
+document.addEventListener('keyup', e=>keys[e.key]=false);
+
+// Player attacks
+function castFireball(owner){
+  let now = Date.now();
+  if(owner==='player'){
+    if(now-lastFireball<attackCooldown) return;
+    lastFireball=now;
+  } else {
+    if(now-owner.lastFireball<enemyCooldown) return;
+    owner.lastFireball=now;
+  }
+  projectiles.push({
+    x: owner==='player'?player.x+player.width:owner.x,
+    y: owner==='player'?player.y+player.height/2-15:owner.y+owner.height/2-15,
+    width:30, height:30,
+    color: owner==='player'?'orange':'red',
+    speed: owner==='player'?5:-5,
+    type:'fireball', damage: owner==='player'?25:25,
+    owner: owner
+  });
+}
+
+function castLightningBlade(owner){
+  const now = Date.now();
+  if(owner==='player'){
+    if(now-lastLightning<attackCooldown) return;
+    lastLightning=now;
+  } else {
+    if(now-owner.lastLightning<enemyCooldown) return;
+    owner.lastLightning=now;
+  }
+  projectiles.push({
+    x: owner==='player'?player.x+player.width:owner.x,
+    y: owner==='player'?player.y+player.height/2-10:owner.y+owner.height/2-10,
+    width:100, height:20,
+    color: owner==='player'?'yellow':'purple',
+    speed: owner==='player'?10:-7,
+    type:'lightning',
+    damage: owner==='player'?30:30,
+    owner: owner
+  });
+}
+
+function update(){
+  if(player.hp<=0){
+    document.getElementById('restartBtn').style.display='inline-block';
+    draw();
+    return;
+  }
+  if(level>20){
+    drawEnding();
+    return;
+  }
+
+  if(keys['a']) player.x-=player.speed;
+  if(keys['d']) player.x+=player.speed;
+  if(keys['1']) castFireball('player');
+  if(keys['2']) castLightningBlade('player');
+  blocking=keys['5'];
+
+  // Enemy movement and attacks
+  enemies.forEach(enemy=>{
+    enemy.x += enemy.speed*enemy.direction;
+    if(enemy.x<=300) enemy.direction=1;
+    if(enemy.x>=700) enemy.direction=-1;
+
+    if(player.x+player.width>enemy.x && player.x<enemy.x+enemy.width &&
+       player.y+player.height>enemy.y && player.y<enemy.y+enemy.height){
+      if(!blocking) player.hp -= 10;
+    }
+
+    // Enemy attacks like player
+    castFireball(enemy);
+    castLightningBlade(enemy);
+  });
+
+  // Projectiles update
+  for(let i=projectiles.length-1;i>=0;i--){
+    let p=projectiles[i];
+    p.x += p.speed;
+
+    if(p.owner==='player'){
+      enemies.forEach((e,j)=>{
+        if(p.x+p.width>e.x && p.x<e.x+e.width &&
+           p.y+p.height>e.y && p.y<e.y+e.height){
+          e.hp -= p.damage;
+          projectiles.splice(i,1);
+        }
+      });
+    } else {
+      if(p.x<player.x+player.width && p.x+p.width>player.x &&
+         p.y<player.y+player.height && p.y+p.height>player.y){
+        if(!blocking) player.hp -= p.damage;
+        projectiles.splice(i,1);
+      }
+    }
+
+    if(p.x<0 || p.x>canvas.width) projectiles.splice(i,1);
+  }
+
+  enemies = enemies.filter(e=>e.hp>0);
+
+  if(enemies.length===0){
+    level++;
+    player.hp=100;
+    if(level<=20) spawnEnemies();
+  }
+
+  draw();
+  requestAnimationFrame(update);
+}
+
+function draw(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+
+  ctx.fillStyle='white'; ctx.font='20px Arial';
+  ctx.fillText('Level: '+level,10,30);
+
+  // Player
+  ctx.fillStyle=player.color; ctx.fillRect(player.x,player.y,player.width,player.height);
+  ctx.fillStyle='white'; ctx.fillText(player.hp+' HP',player.x,player.y-10);
+  if(blocking){ ctx.strokeStyle='cyan'; ctx.lineWidth=5; ctx.strokeRect(player.x-5,player.y-5,player.width+10,player.height+10); }
+
+  // Cooldowns
+  const now=Date.now();
+  const fbR=Math.min((now-lastFireball)/attackCooldown,1);
+  const lbR=Math.min((now-lastLightning)/attackCooldown,1);
+  ctx.fillStyle='grey'; ctx.fillRect(player.x,player.y-25,40,5);
+  ctx.fillStyle='orange'; ctx.fillRect(player.x,player.y-25,40*fbR,5);
+  ctx.fillStyle='grey'; ctx.fillRect(player.x,player.y-35,40,5);
+  ctx.fillStyle='yellow'; ctx.fillRect(player.x,player.y-35,40*lbR,5);
+
+  // Enemies
+  enemies.forEach(e=>{
+    ctx.fillStyle=e.color; ctx.fillRect(e.x,e.y,e.width,e.height);
+    ctx.fillStyle='white'; ctx.fillText(e.hp+' HP',e.x,e.y-10);
+  });
+
+  // Projectiles
+  projectiles.forEach(p=>{ ctx.fillStyle=p.color; ctx.fillRect(p.x,p.y,p.width,p.height); });
+}
+
+function drawEnding(){
+  const grad=ctx.createLinearGradient(0,0,0,canvas.height);
+  grad.addColorStop(0,'#FF8C00'); grad.addColorStop(1,'#2F1B0C');
+  ctx.fillStyle=grad; ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle='white'; ctx.font='50px Arial';
+  ctx.fillText('You are a master of ninja',50,200);
+}
+
+initGame();
+</script>
+</body>
+</html>
